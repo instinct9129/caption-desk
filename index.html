@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d0f12">
+<title>Caption Desk</title>
+<style>
+/* Layout: console with a live monitor on the left, controls on the right; stacks on phones. */
+:root{
+  --bg:#0d0f12; --panel:#15181d; --panel2:#1c2027; --line:#282e38;
+  --fg:#e9ecf1; --mute:#8d97a6; --accent:#8fb0ff; --accent-ink:#0b1020;
+  --live:#ff5a4a; --ok:#3ddc84; --warn:#f5b84a;
+  --ui:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--ui);-webkit-text-size-adjust:100%}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+
+.app{max-width:1120px;margin:0 auto;padding:0 16px calc(32px + env(safe-area-inset-bottom,0px))}
+.top{display:flex;align-items:center;gap:12px;padding:calc(14px + env(safe-area-inset-top,0px)) 0 14px}
+.brand{font-weight:700;letter-spacing:.01em;display:flex;align-items:center;gap:10px;margin-right:auto;font-size:17px}
+.mark{width:22px;height:16px;border:2px solid var(--fg);border-radius:4px;position:relative;display:inline-block}
+.mark::after{content:"";position:absolute;left:3px;right:3px;bottom:2.5px;height:2px;background:var(--fg);box-shadow:0 -4px 0 var(--fg)}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:13px;color:var(--mute)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.pill.live{color:var(--fg);border-color:#5a2a26}
+.pill.live i{background:var(--live);animation:pulse 1.4s infinite}
+.pill.bad i{background:var(--warn)}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.pill.live i{animation:none}}
+
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.left,.right{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.card h2{margin:0;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.hint{margin:0;color:var(--mute);font-size:13px}
+.row{display:grid;grid-template-columns:110px minmax(0,1fr) auto;align-items:center;gap:10px}
+.row label{color:var(--mute);font-size:13px}
+.row output{font-family:var(--mono);font-size:12px;color:var(--mute);min-width:44px;text-align:right}
+.row.two{grid-template-columns:110px minmax(0,1fr)}
+@media (max-width:420px){.row,.row.two{grid-template-columns:90px minmax(0,1fr) auto}.row.two{grid-template-columns:90px minmax(0,1fr)}}
+
+select,input[type=color]{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;width:100%}
+input[type=color]{padding:2px;height:36px;width:56px;cursor:pointer}
+input[type=range]{width:100%;accent-color:var(--accent);min-width:0}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.check{display:flex;align-items:center;gap:10px;color:var(--fg)}
+
+button{border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:9px 14px}
+button:hover{border-color:#3a4250}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+button.primary:hover{filter:brightness(1.07)}
+button.big{padding:16px 22px;font-size:17px;flex:1}
+button.stop{background:var(--live);border-color:var(--live);color:#1a0705}
+button.ghost{background:transparent}
+button:disabled{opacity:.45;cursor:not-allowed}
+.transport{display:flex;gap:10px}
+.outrow{display:flex;gap:10px;flex-wrap:wrap}
+.outrow button{flex:1 1 180px}
+.swatches{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sw{width:36px;height:36px;border-radius:8px;padding:0;border:2px solid var(--line)}
+
+.note{border-radius:10px;padding:10px 14px;font-size:14px;background:var(--panel2);border:1px solid var(--line)}
+.note.err{border-color:#6b4a1c;background:#241c0f;color:#f4d9a6}
+
+/* Caption stage: the same markup renders the monitor, the clean feed window and the full-screen output. */
+.stage{position:relative;container-type:size;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;border-radius:10px;border:1px solid var(--line)}
+.stage.full{aspect-ratio:auto;width:100vw;height:100vh;height:100dvh;border-radius:0;border:0}
+.stage .cap{position:absolute;left:0;right:0;bottom:var(--bm,6cqh);display:flex;justify-content:center;padding:0 4cqw}
+.capbox{width:fit-content;max-width:100%;background:rgba(0,0,0,var(--box,.55));padding:1.2cqh 2cqw;border-radius:.9cqh;opacity:0;transition:opacity .25s;font-size:calc(var(--size,50)*.1cqh);line-height:1.3;overflow-wrap:anywhere}
+.capbox.on{opacity:1}
+.capbox.sample{opacity:.9}
+.capbox.shadow p{text-shadow:0 .04em .1em rgba(0,0,0,.95),0 0 .22em rgba(0,0,0,.7)}
+.clip{max-height:calc(var(--lines,2)*1.3em);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.clip p{margin:0}
+.clip p.o{font-size:.62em;opacity:.8;font-weight:400;margin-bottom:.15em}
+.clip p:empty{display:none}
+
+input[type=password],input[type=text],input[type=url],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;width:100%;font-family:var(--mono);font-size:13px}
+textarea{resize:vertical;line-height:1.4}
+.stack{display:flex;flex-direction:column;gap:14px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border-radius:999px;padding:6px 12px;font-size:13px;background:var(--panel2)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{padding:6px 14px;font-size:13px;border-radius:999px;background:transparent;color:var(--mute)}
+.tab[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.warnTx{color:var(--warn)}
+.badge{position:absolute;left:10px;top:10px;font:600 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#fff;background:rgba(0,0,0,.55);padding:4px 8px;border-radius:6px}
+
+/* Input meter drawn as LED segments */
+.meterwrap{display:flex;flex-direction:column;gap:6px}
+.meter{position:relative;height:14px;border-radius:4px;background:#0a0c0f;overflow:hidden;border:1px solid var(--line);--p:0%}
+.meter .fill{position:absolute;inset:0;background:linear-gradient(90deg,var(--ok) 0 68%,var(--warn) 68% 88%,var(--live) 88%);clip-path:inset(0 calc(100% - var(--p)) 0 0)}
+.meter .peak{position:absolute;top:0;bottom:0;width:3px;background:#fff;left:var(--pk,0%)}
+.meter::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 5px,#0a0c0f 5px 7px)}
+.scale{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mute)}
+.devnow{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+
+/* Setup wizard */
+.wiz{position:fixed;inset:0;z-index:20;background:rgba(5,6,8,.82);display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px));overflow:auto}
+.wizcard{width:100%;max-width:520px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:16px}
+.wizcard h1{margin:0;font-size:22px;text-wrap:balance}
+.wizcard p{margin:0;color:var(--mute)}
+.steps{display:flex;gap:8px}
+.steps span{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.steps span.on{background:var(--accent)}
+.wizbtns{display:flex;gap:10px;justify-content:space-between;align-items:center}
+.wizbtns .grow{flex:1}
+.link{background:none;border:0;color:var(--mute);padding:8px 4px;text-decoration:underline}
+
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#242a33;border:1px solid #3a4250;border-radius:10px;padding:10px 14px;z-index:40;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);font-size:14px}
+.toast button{padding:5px 10px}
+
+.fs{position:fixed;inset:0;z-index:30;background:#000}
+.fsExit{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;background:rgba(0,0,0,.65);color:#fff;border-color:#444;transition:opacity .4s}
+.fsExit.fade{opacity:0}
+
+body.feed{background:#000;overflow:hidden}
+body.feed.nocursor{cursor:none}
+
+/* Phone sharing */
+.share{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:14px}
+.shareHead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.shareBody{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.qrBox{width:176px;height:176px;flex:none;background:#fff;border:0;border-radius:10px;padding:4px;display:flex;align-items:center;justify-content:center;color:#333;font-size:12px;text-align:center}
+.qrBox svg{width:100%;height:100%;display:block}
+.shareSide{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.qrBig{position:fixed;inset:0;z-index:35;background:rgba(5,6,8,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:max(16px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px));text-align:center;cursor:pointer}
+.qrBig .qrBigBox{background:#fff;border-radius:16px;padding:10px;width:min(86vw,74vh);aspect-ratio:1}
+.qrBig .qrBigBox svg{width:100%;height:100%;display:block}
+.qrBig strong{font-size:clamp(18px,3.4vw,30px)}
+.qrBig span{color:var(--mute);font:13px var(--mono);overflow-wrap:anywhere;max-width:90vw}
+
+/* Phone viewer page */
+.viewRoot{position:fixed;inset:0;background:#000}
+.stage.viewer .capbox{font-size:calc(var(--vs,26)*1px)}
+.vbar{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;background:rgba(10,12,15,.86);color:#fff;transition:opacity .3s,transform .3s}
+.vbar.hide{opacity:0;pointer-events:none;transform:translateY(-100%)}
+.vstat{margin-right:auto;display:flex;align-items:center;gap:8px;font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.vstat i{width:8px;height:8px;border-radius:50%;background:var(--warn)}
+.vstat.live i{background:var(--ok)}
+.vbar select{width:auto;max-width:44vw}
+.vbar button{padding:7px 12px}
+.vwait{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 28px;color:#9aa4b2;font-size:17px;pointer-events:none}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body>
+
+<div id="app" class="app">
+  <header class="top">
+    <div class="brand"><span class="mark"></span>Caption Desk</div>
+    <span class="pill" id="status"><i></i><span id="statusTx">Ready</span></span>
+    <button class="ghost" id="btnSetup">Setup</button>
+  </header>
+
+  <main class="grid">
+    <section class="left">
+      <div class="tabs" id="viewTabs" role="group" aria-label="Monitor language" hidden></div>
+      <div class="stage" id="prevStage" aria-label="Caption monitor"></div>
+      <div class="transport">
+        <button class="primary big" id="btnStart">Start captions</button>
+        <button class="ghost" id="btnClear">Clear</button>
+      </div>
+      <div class="note err" id="notice" hidden></div>
+
+      <div class="card">
+        <h2>Second screen</h2>
+        <div class="row two" id="feedLangRow" hidden><label for="feedLang">Feed shows</label><select id="feedLang"></select></div>
+        <div class="outrow">
+          <button id="btnFeed">Open clean feed window</button>
+          <button id="btnFull">Full screen here</button>
+          <button id="btnShare">Share to phones</button>
+        </div>
+        <p class="hint">The clean feed shows only the caption on a plain background, no buttons or menus. Drag its window to your second display and double-click it for full screen. On iPhone or iPad choose Full screen here and mirror with AirPlay.</p>
+        <div class="share" id="share" hidden>
+          <div class="shareHead"><strong>Share with phones</strong><span class="pill" id="shareState"><i></i><span id="shareCount">Starting</span></span></div>
+          <div class="shareBody">
+            <button type="button" class="qrBox" id="qrBox" aria-label="Enlarge QR code"></button>
+            <div class="shareSide">
+              <p class="hint">Anyone who scans this reads your captions live on their phone. They choose their own language and text size.</p>
+              <input type="text" id="shareUrl" readonly aria-label="Viewer link">
+              <div class="outrow"><button id="shCopy">Copy link</button><button id="shBig">Enlarge QR</button><button id="shTest">Test on this device</button></div>
+            </div>
+          </div>
+          <div class="note err" id="shareWarn" hidden>
+            <p style="margin:0 0 8px">Phones need an internet address for this page, and this copy is opened from a file or localhost. Upload <strong>caption-desk.html</strong> to a free web host such as Netlify Drop or GitHub Pages, then paste the page address here. Example: https://your-site.netlify.app/caption-desk.html</p>
+          </div>
+          <div class="stack" id="shareBaseRow" hidden style="gap:8px">
+            <label class="hint" for="shareBase">Public address of this page</label>
+            <input type="url" id="shareBase" placeholder="https://your-site.netlify.app/caption-desk.html" autocomplete="off" spellcheck="false">
+            <p class="hint warnTx" id="shareBaseErr" style="margin:0" hidden>That is not a full web address yet. It needs a site name, such as your-site.netlify.app.</p>
+          </div>
+          <p class="hint warnTx" id="shareMsg"></p>
+          <div class="outrow"><button id="shNew">New code</button><button id="shStop">Stop sharing</button></div>
+          <p class="hint">Anyone with this code can watch until you press New code or Stop sharing. Captions go straight from this device to each phone. Keep this page open while you present.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="card">
+        <h2>Microphone</h2>
+        <div class="meterwrap">
+          <select class="devsel" id="devSel" aria-label="Microphone input"></select>
+          <div class="meter" aria-hidden="true"><i class="fill"></i><b class="peak"></b></div>
+          <div class="scale"><span>-60</span><span>-40</span><span>-20</span><span>0 dB</span></div>
+          <div class="devnow" id="devNow">Allow the microphone in Setup to see your inputs.</div>
+        </div>
+        <label class="check"><input type="checkbox" data-k="autoSwitch" id="autoSwitch"> Switch to a newly plugged-in interface</label>
+        <p class="hint">Browsers listen to the system default input. If your interface is not picked up, set it as the default input in Windows Sound settings. iPhone and iPad switch automatically when an interface is connected.</p>
+      </div>
+
+      <div class="card">
+        <h2>Caption look</h2>
+        <div class="row"><label for="k-size">Text size</label><input type="range" id="k-size" data-k="size" min="30" max="100" step="1"><output data-for="size"></output></div>
+        <div class="row two"><label for="k-lines">Lines</label><select id="k-lines" data-k="lines" data-num="1"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+        <div class="row two"><label for="k-font">Font</label><select id="k-font" data-k="font"><option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Monospace</option><option value="cond">Condensed</option></select></div>
+        <div class="row two"><label for="k-weight">Weight</label><select id="k-weight" data-k="weight" data-num="1"><option value="400">Regular</option><option value="600">Semibold</option><option value="700">Bold</option><option value="800">Extra bold</option></select></div>
+        <div class="row two"><label for="k-color">Text colour</label><div><input type="color" id="k-color" data-k="color"></div></div>
+        <div class="row two"><label>Background</label>
+          <div class="swatches">
+            <button class="sw" data-bg="#000000" style="background:#000" aria-label="Black"></button>
+            <button class="sw" data-bg="#00b140" style="background:#00b140" aria-label="Chroma green"></button>
+            <button class="sw" data-bg="#0047bb" style="background:#0047bb" aria-label="Chroma blue"></button>
+            <input type="color" id="k-bg" data-k="bg" aria-label="Custom background">
+          </div>
+        </div>
+        <div class="row"><label for="k-box">Caption box</label><input type="range" id="k-box" data-k="box" min="0" max="100"><output data-for="box"></output></div>
+        <div class="row"><label for="k-bottom">Height</label><input type="range" id="k-bottom" data-k="bottom" min="0" max="30"><output data-for="bottom"></output></div>
+        <div class="row two"><label for="k-align">Align</label><select id="k-align" data-k="align"><option value="center">Centre</option><option value="left">Left</option></select></div>
+        <label class="check"><input type="checkbox" data-k="shadow"> Text shadow</label>
+        <label class="check"><input type="checkbox" data-k="upper"> ALL CAPS</label>
+      </div>
+
+      <div class="card">
+        <h2>Translation</h2>
+        <label class="check"><input type="checkbox" data-k="trOn" id="trOn"> Translate captions</label>
+        <div class="stack" id="trOpts" hidden>
+          <div class="row two"><label for="k-engine">Engine</label>
+            <select id="k-engine" data-k="engine">
+              <option value="chrome">Chrome built-in (free, on-device)</option>
+              <option value="google">Google Cloud Translation (API key)</option>
+              <option value="claude">Claude (API key, context and glossary)</option>
+            </select>
+          </div>
+          <div class="row two" id="gRow" hidden><label for="k-gKey">Google key</label><input type="password" id="k-gKey" data-k="gKey" autocomplete="off" spellcheck="false"></div>
+          <div class="row two" id="cRow" hidden><label for="k-cKey">Claude key</label><input type="password" id="k-cKey" data-k="cKey" autocomplete="off" spellcheck="false"></div>
+          <div class="chips" id="trChips"></div>
+          <select id="trAdd" aria-label="Add a translation language"></select>
+          <label class="check"><input type="checkbox" data-k="showOrig"> Show original above translation</label>
+          <div id="glRow" hidden>
+            <label for="k-glossary" class="hint">Glossary for Claude. One per line: a name to keep as is, or term = translation.</label>
+            <textarea id="k-glossary" data-k="glossary" rows="4" spellcheck="false" placeholder="Caption Desk&#10;FOH = front of house"></textarea>
+          </div>
+          <p class="hint" id="trStatus"></p>
+          <p class="hint">Translation runs on each finished sentence, after speech recognition, so it appears a moment after the original. Recognition mistakes carry into the translation, and no machine translation is perfect. Have someone check names, numbers and key terms at important events. API keys are stored only in this browser.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Speech</h2>
+        <div class="row two"><label for="k-lang">Language</label><select id="k-lang" data-k="lang"></select></div>
+        <div class="row"><label for="k-idle">Auto-clear</label><input type="range" id="k-idle" data-k="idle" min="0" max="30"><output data-for="idle"></output></div>
+        <p class="hint">Captions fade after this many seconds of silence. Set to Off to keep text on screen.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Setup wizard -->
+<div class="wiz" id="wiz" hidden>
+  <div class="wizcard" role="dialog" aria-modal="true" aria-labelledby="wizTitle">
+    <div class="steps"><span></span><span></span><span></span></div>
+    <div id="wizWarn" class="note err" hidden></div>
+
+    <section data-step="1">
+      <h1 id="wizTitle">Allow your microphone</h1>
+      <p>Caption Desk turns speech into text as people talk. Your browser sends the audio to its speech service (Apple on Safari, Google on Chrome, Microsoft on Edge) to do this, so an internet connection is needed.</p>
+      <div id="wizErr1" class="note err" hidden></div>
+      <div class="wizbtns"><button class="link" data-skip>Skip setup</button><button class="primary" id="wizAllow">Allow microphone</button></div>
+    </section>
+
+    <section data-step="2" hidden>
+      <h1>Choose your input</h1>
+      <p>Plug in your audio interface or USB mic now. It appears in the list on its own. Speak and check the bar moves.</p>
+      <div class="meterwrap">
+        <select class="devsel" id="devSel2" aria-label="Microphone input"></select>
+        <div class="meter" aria-hidden="true"><i class="fill"></i><b class="peak"></b></div>
+        <div class="devnow" id="devNow2"></div>
+      </div>
+      <p class="hint">On Windows, also set this device as the default input in Sound settings so speech recognition uses it.</p>
+      <div class="wizbtns"><button data-go="1">Back</button><button class="primary" data-go="3">Next</button></div>
+    </section>
+
+    <section data-step="3" hidden>
+      <h1>Language and background</h1>
+      <div class="row two"><label for="wizLang">Language</label><select id="wizLang"></select></div>
+      <div class="row two"><label>Background</label>
+        <div class="swatches">
+          <button class="sw" data-bg="#000000" style="background:#000" aria-label="Black"></button>
+          <button class="sw" data-bg="#00b140" style="background:#00b140" aria-label="Chroma green"></button>
+          <button class="sw" data-bg="#0047bb" style="background:#0047bb" aria-label="Chroma blue"></button>
+        </div>
+      </div>
+      <p class="hint">Use green or blue if your video mixer or streaming software keys out the background. You can change everything later.</p>
+      <div class="wizbtns"><button data-go="2">Back</button><button class="primary" id="wizDone">Finish</button></div>
+    </section>
+  </div>
+</div>
+
+<div class="qrBig" id="qrBig" hidden><div class="qrBigBox" id="qrBigBox"></div><strong>Scan to read the captions on your phone</strong><span id="qrBigUrl"></span></div>
+<div class="viewRoot" id="viewRoot" hidden>
+  <div class="stage full viewer" id="viewStage"></div>
+  <div class="vwait" id="vwait">Connecting to captions</div>
+  <div class="vbar" id="vbar">
+    <span class="vstat" id="vstat"><i></i><span id="vstatTx">Connecting</span></span>
+    <select id="vLang" aria-label="Caption language" hidden></select>
+    <button id="vMinus" aria-label="Smaller text">A-</button>
+    <button id="vPlus" aria-label="Larger text">A+</button>
+    <button id="vFs" hidden>Full screen</button>
+  </div>
+</div>
+<div class="fs" id="fs" hidden><div class="stage full" id="fsStage"></div><button class="fsExit" id="fsExit">Exit</button></div>
+<div id="feedRoot" hidden><div class="stage full" id="feedStage"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+var QS=new URLSearchParams(location.search);
+var isFeed=QS.has('feed');
+var watchId=(QS.get('watch')||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,64);
+
+var LANGS=[['en-US','English (US)'],['en-GB','English (UK)'],['en-AU','English (Australia)'],['en-SG','English (Singapore)'],['en-IN','English (India)'],['zh-CN','Chinese, Mandarin (Simplified)'],['zh-TW','Chinese, Mandarin (Traditional)'],['yue-Hant-HK','Cantonese (Hong Kong)'],['ms-MY','Malay'],['ta-IN','Tamil'],['hi-IN','Hindi'],['id-ID','Indonesian'],['fil-PH','Filipino'],['th-TH','Thai'],['vi-VN','Vietnamese'],['ja-JP','Japanese'],['ko-KR','Korean'],['es-ES','Spanish (Spain)'],['es-MX','Spanish (Mexico)'],['fr-FR','French'],['de-DE','German'],['it-IT','Italian'],['pt-BR','Portuguese (Brazil)'],['nl-NL','Dutch'],['ru-RU','Russian'],['ar-SA','Arabic']];
+var TLANGS=[['en','English'],['zh','Chinese (Simplified)'],['zh-Hant','Chinese (Traditional)'],['ms','Malay'],['ta','Tamil'],['hi','Hindi'],['id','Indonesian'],['fil','Filipino'],['th','Thai'],['vi','Vietnamese'],['ja','Japanese'],['ko','Korean'],['es','Spanish'],['fr','French'],['de','German'],['it','Italian'],['pt','Portuguese'],['nl','Dutch'],['ru','Russian'],['ar','Arabic']];
+var FONTS={sans:'system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif',serif:'Georgia,"Times New Roman",serif',mono:'ui-monospace,Consolas,"SF Mono",monospace',cond:'"Arial Narrow","Roboto Condensed","Helvetica Neue Condensed",system-ui,sans-serif'};
+var SAMPLE='This is how your captions will look on screen.';
+var CAP=420;
+
+var navLang=(navigator.language||'en-US');
+var defLang=LANGS.some(function(l){return l[0]===navLang})?navLang:'en-US';
+var DEFAULTS={lang:defLang,size:52,lines:2,font:'sans',weight:700,color:'#ffffff',bg:'#000000',box:55,bottom:6,align:'center',shadow:true,upper:false,idle:6,deviceId:'',autoSwitch:true,trOn:false,shareBase:'',engine:'chrome',gKey:'',cKey:'',glossary:'',targets:[],view:'',showOrig:true};
+
+function load(){try{return Object.assign({},DEFAULTS,JSON.parse(localStorage.getItem('cd-settings')||'{}'))}catch(e){return Object.assign({},DEFAULTS)}}
+function save(){try{localStorage.setItem('cd-settings',JSON.stringify(S))}catch(e){}}
+var S=load();
+
+var chan=('BroadcastChannel' in window)?new BroadcastChannel('caption-desk'):null;
+var feedWin=null,conns=[],lastTextMsg=null;
+function send(m){
+  m.cd=1;
+  if(m.type==='text')lastTextMsg=m;
+  try{if(chan)chan.postMessage(m)}catch(e){}
+  try{if(feedWin&&!feedWin.closed)feedWin.postMessage(m,'*')}catch(e){}
+  for(var i=0;i<conns.length;i++){try{if(conns[i].open)conns[i].send(m)}catch(e){}}
+}
+
+/* ---------- Caption stage rendering (shared by monitor, full screen and feed) ---------- */
+var STAGE_HTML='<div class="cap"><div class="capbox"><div class="clip"><p class="o"></p><p class="t"></p></div></div></div>';
+function initStage(el){el.innerHTML=STAGE_HTML}
+function styleStage(el){
+  if(!el)return;
+  el.style.setProperty('--size',S.size);
+  el.style.setProperty('--lines',S.lines);
+  el.style.setProperty('--box',S.box/100);
+  el.style.setProperty('--bm',S.bottom+'cqh');
+  el.style.background=S.bg;
+  var cb=el.querySelector('.capbox');
+  cb.style.fontFamily=FONTS[S.font]||FONTS.sans;
+  cb.style.color=S.color;
+  cb.style.fontWeight=S.weight;
+  cb.style.textTransform=S.upper?'uppercase':'none';
+  cb.style.textAlign=S.align;
+  cb.classList.toggle('shadow',!!S.shadow);
+}
+/* o = original text, t = translation for this view (null when the view is the original language) */
+function setText(el,o,t,sample){
+  if(!el)return;
+  var cb=el.querySelector('.capbox');
+  var main=(t===null)?o:t;
+  var top=(t===null)?'':(S.showOrig?o:'');
+  el.querySelector('.o').textContent=top;
+  el.querySelector('.t').textContent=main;
+  var has=!!(main||top);
+  cb.classList.toggle('on',has&&!sample);
+  cb.classList.toggle('sample',has&&!!sample);
+}
+function pubStyle(){var o=Object.assign({},S);delete o.gKey;delete o.cKey;delete o.glossary;delete o.deviceId;delete o.shareBase;return o}
+
+/* ---------- Phone viewer mode (opened from the QR code) ---------- */
+function startViewer(id){
+  document.title='Live Captions';
+  document.body.classList.add('feed');
+  $('app').hidden=true;$('wiz').hidden=true;
+  $('viewRoot').hidden=false;
+  var vst=$('viewStage'),bar=$('vbar'),sel=$('vLang');
+  initStage(vst);
+  var pref={};try{pref=JSON.parse(localStorage.getItem('cd-viewer')||'{}')}catch(e){}
+  var vs=Number(pref.vs)||26,vlang=(typeof pref.lang==='string')?pref.lang:null;
+  var last={o:'',tr:{}},ended=false,peer=null,conn=null,retryT=0,waitMsg='Connecting to captions',wake=null,barT=0;
+  function savePref(){try{localStorage.setItem('cd-viewer',JSON.stringify({vs:vs,lang:vlang}))}catch(e){}}
+  function stat(t,live,wait){
+    $('vstatTx').textContent=t;$('vstat').classList.toggle('live',!!live);
+    if(wait!==undefined)waitMsg=wait;
+    draw();
+  }
+  function auto(){
+    var b=(navigator.language||'en').toLowerCase(),base=b.split('-')[0];
+    if(base==='zh')base=(/tw|hk|mo|hant/.test(b))?'zh-Hant':'zh';
+    var t=S.targets||[];
+    return (S.trOn&&t.indexOf(base)>=0&&base!==srcBase(S.lang))?base:'';
+  }
+  function activeLang(){
+    var t=S.trOn?(S.targets||[]):[];
+    var l=(vlang===null)?auto():vlang;
+    return t.indexOf(l)>=0?l:'';
+  }
+  function fillLang(){
+    var t=S.trOn?(S.targets||[]):[];
+    sel.hidden=!t.length;sel.textContent='';
+    var srcName='Original';for(var i=0;i<LANGS.length;i++)if(LANGS[i][0]===S.lang)srcName=LANGS[i][1];
+    [['','Original: '+srcName]].concat(t.map(function(c){return [c,tName(c)]})).forEach(function(p){
+      var o=document.createElement('option');o.value=p[0];o.textContent=p[1];sel.appendChild(o);
+    });
+    sel.value=activeLang();
+  }
+  function layout(){
+    styleStage(vst);
+    vst.style.setProperty('--vs',vs);
+    vst.style.setProperty('--lines',8);
+    vst.style.setProperty('--bm','calc(5cqh + env(safe-area-inset-bottom,0px))');
+    document.body.style.background=S.bg;
+  }
+  function draw(){
+    var l=activeLang(),shown=l?((last.tr&&last.tr[l])||''):null;
+    setText(vst,last.o||'',shown,false);
+    var has=!!(last.o||shown);
+    $('vwait').textContent=waitMsg;
+    $('vwait').hidden=has;
+  }
+  function onData(m){
+    if(!m||m.cd!==1)return;
+    if(m.type==='style'&&m.s){S=Object.assign(S,m.s);layout();fillLang();draw()}
+    else if(m.type==='text'){last={o:String(m.o||''),tr:m.tr||{}};draw()}
+    else if(m.type==='end'){ended=true;clearTimeout(retryT);try{conn&&conn.close()}catch(e){}last={o:'',tr:{}};stat('Ended',false,'Captioning has ended. Thank you for watching.')}
+  }
+  function schedule(){clearTimeout(retryT);if(!ended)retryT=setTimeout(connect,2500)}
+  function makePeer(){
+    var p=new Peer({debug:0});peer=p;
+    p.on('open',function(){connect()});
+    p.on('disconnected',function(){if(peer===p&&!ended)schedule()});
+    p.on('error',function(e){
+      if(peer!==p||ended)return;
+      if(e.type==='peer-unavailable')stat('Waiting',false,'Waiting for the speaker to start sharing');
+      else stat('Offline',false,'Cannot reach the caption service. Retrying');
+      schedule();
+    });
+  }
+  function connect(){
+    clearTimeout(retryT);
+    if(ended||conn)return;
+    if(!peer||peer.destroyed){makePeer();return}
+    if(peer.disconnected){try{peer.reconnect()}catch(e){}schedule();return}
+    if(!peer.open){schedule();return}
+    var c=peer.connect(id,{reliable:true,serialization:'json'});conn=c;
+    var ft=setTimeout(function(){if(conn===c&&!c.open){conn=null;try{c.close()}catch(e){}stat('Waiting',false,'Waiting for the speaker to start sharing');schedule()}},10000);
+    c.on('open',function(){clearTimeout(ft);stat('Live',true,'Connected. Captions appear here when the speaker talks.')});
+    c.on('data',onData);
+    c.on('close',function(){clearTimeout(ft);if(conn===c){conn=null;if(!ended){stat('Reconnecting',false,'Connection lost. Reconnecting');schedule()}}});
+    c.on('error',function(){clearTimeout(ft);if(conn===c){conn=null;schedule()}});
+  }
+  /* controls */
+  function showBar(){bar.classList.remove('hide');clearTimeout(barT);barT=setTimeout(function(){bar.classList.add('hide')},4500)}
+  $('viewRoot').addEventListener('click',function(e){
+    if(bar.contains(e.target))return;
+    if(bar.classList.contains('hide'))showBar();else{bar.classList.add('hide');clearTimeout(barT)}
+  });
+  bar.addEventListener('click',showBar);
+  sel.addEventListener('change',function(){vlang=sel.value;savePref();draw()});
+  $('vMinus').onclick=function(){vs=Math.max(14,vs-3);savePref();layout()};
+  $('vPlus').onclick=function(){vs=Math.min(72,vs+3);savePref();layout()};
+  if(document.documentElement.requestFullscreen){
+    $('vFs').hidden=false;
+    $('vFs').onclick=function(){try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}catch(e){}};
+  }
+  async function getWake(){try{if(navigator.wakeLock&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',function(){wake=null})}}catch(e){}}
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden||ended)return;
+    getWake();
+    if(!conn||!conn.open){clearTimeout(retryT);if(conn){try{conn.close()}catch(e){}conn=null}connect()}
+  });
+  layout();fillLang();showBar();getWake();
+  if(typeof Peer==='undefined'){stat('Offline',false,'Could not load the caption viewer. Check your internet connection and reload.');return}
+  stat('Connecting',false,'Connecting to captions');
+  connect();
+}
+if(watchId){startViewer(watchId);return}
+
+/* ---------- Feed window mode ---------- */
+if(isFeed){
+  document.title='Caption Feed';
+  document.body.classList.add('feed');
+  $('app').hidden=true;$('wiz').hidden=true;
+  $('feedRoot').hidden=false;
+  var feedLang=new URLSearchParams(location.search).get('lang')||'';
+  var fst=$('feedStage');initStage(fst);styleStage(fst);
+  document.body.style.background=S.bg;
+  var handle=function(m){
+    if(!m||m.cd!==1)return;
+    if(m.type==='style'){S=Object.assign(S,m.s);styleStage(fst);document.body.style.background=S.bg}
+    else if(m.type==='text'){setText(fst,m.o,feedLang?((m.tr&&m.tr[feedLang])||''):null,false)}
+  };
+  window.addEventListener('message',function(e){handle(e.data)});
+  if(chan)chan.onmessage=function(e){handle(e.data)};
+  try{if(window.opener)window.opener.postMessage({cd:1,type:'hello'},'*')}catch(e){}
+  try{if(chan)chan.postMessage({cd:1,type:'hello'})}catch(e){}
+  var toggleFs=function(){
+    try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}catch(e){}
+  };
+  document.addEventListener('dblclick',toggleFs);
+  document.addEventListener('keydown',function(e){if(e.key==='f'||e.key==='F')toggleFs()});
+  var cursorT=0;
+  var hideCursor=function(){document.body.classList.add('nocursor')};
+  document.addEventListener('mousemove',function(){document.body.classList.remove('nocursor');clearTimeout(cursorT);cursorT=setTimeout(hideCursor,1800)});
+  cursorT=setTimeout(hideCursor,2500);
+  return;
+}
+
+/* ---------- Console ---------- */
+var prev=$('prevStage'),fsStage=$('fsStage');
+initStage(prev);initStage(fsStage);
+
+var finalText='',interim='',idleT=0,wanting=false,rec=null,useTrack=true,gotResult=false;
+var stream=null,actx=null,analyser=null,meterRaf=0,peak=0,devices=[],knownIds=null,wake=null,retryMs=300;
+
+function styleAll(){styleStage(prev);styleStage(fsStage);renderAll()}
+function currentText(){
+  var t=(finalText+' '+interim).replace(/\s+/g,' ').trim();
+  if(t.length>CAP){t=t.slice(-CAP);t=t.replace(/^\S*\s/,'')}
+  return t;
+}
+function renderAll(skipTimer){
+  if(finalText.length>CAP)finalText=finalText.slice(-CAP).replace(/^\S*\s/,'');
+  var o=currentText(),tx={},any=false;
+  (S.targets||[]).forEach(function(c){tx[c]=(trs[c]&&trs[c].text)||'';if(tx[c])any=true});
+  var v=(S.trOn&&S.view&&tx[S.view]!==undefined)?S.view:'';
+  var shown=v?tx[v]:null;
+  if(!o&&!any&&!wanting)setText(prev,SAMPLE,null,true);else setText(prev,o,shown,false);
+  setText(fsStage,o,shown,false);
+  send({type:'text',o:o,tr:tx});
+  if(!skipTimer){
+    clearTimeout(idleT);
+    if(S.idle>0&&(o||any))idleT=setTimeout(clearAll,S.idle*1000);
+  }
+}
+function clearAll(){
+  gen++;finalText='';interim='';ctxPrev=[];
+  Object.keys(trs).forEach(function(k){trs[k].text=''});
+  renderAll(true);
+}
+
+/* ---------- Translation ---------- */
+var MAX_T=3;
+var trs={},chain={},gen=0,ctxPrev=[],tcache={};
+function tName(c){for(var i=0;i<TLANGS.length;i++)if(TLANGS[i][0]===c)return TLANGS[i][1];return c}
+function srcBase(l){if(l==='yue-Hant-HK'||l==='zh-TW')return 'zh-Hant';if(l==='zh-CN')return 'zh';return l.split('-')[0]}
+function gmap(c){return c==='zh'?'zh-CN':c==='zh-Hant'?'zh-TW':c==='fil'?'tl':c}
+function trNote(msg,bad){var e=$('trStatus');if(!e)return;e.textContent=msg||'';e.className='hint'+(bad?' warnTx':'')}
+
+function getChrome(src,tgt){
+  var key=src+'>'+tgt;
+  if(tcache[key])return tcache[key];
+  var p=(async function(){
+    if(!('Translator' in self))throw new Error('This browser has no built-in translator. Use Chrome on desktop, or pick Google or Claude as the engine.');
+    var av=await Translator.availability({sourceLanguage:src,targetLanguage:tgt});
+    if(av==='unavailable')throw new Error('Chrome cannot translate '+tName(src)+' to '+tName(tgt)+'. Pick another engine.');
+    return Translator.create({sourceLanguage:src,targetLanguage:tgt,monitor:function(m){
+      m.addEventListener('downloadprogress',function(e){trNote('Downloading '+tName(src)+' to '+tName(tgt)+' model: '+Math.round(e.loaded*100)+'%')});
+    }});
+  })();
+  tcache[key]=p;
+  p.catch(function(){delete tcache[key]});
+  return p;
+}
+function prepareTranslators(){
+  if(!S.trOn||S.engine!=='chrome'||!S.targets.length)return;
+  var src=srcBase(S.lang);
+  S.targets.forEach(function(c){
+    if(c===src)return;
+    getChrome(src,c).then(function(){trNote('Chrome translator ready: '+tName(src)+' to '+tName(c))},function(e){trNote(e.message,true)});
+  });
+}
+async function googleTr(text,src,tgt){
+  if(!S.gKey)throw new Error('Add your Google Cloud Translation API key.');
+  var r=await fetch('https://translation.googleapis.com/language/translate/v2?key='+encodeURIComponent(S.gKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:text,source:gmap(src),target:gmap(tgt),format:'text'})});
+  if(!r.ok)throw new Error('Google Translation returned '+r.status+'. Check the key and that the Cloud Translation API is enabled.');
+  var j=await r.json();
+  return j.data.translations[0].translatedText;
+}
+async function claudeTr(text,src,tgt,ctx){
+  if(!S.cKey)throw new Error('Add your Claude API key.');
+  var sys='You are a live-caption translator. Translate the text from '+tName(src)+' to '+tName(tgt)+'. The text comes from automatic speech recognition, so correct an obvious recognition error only when the intended word is clear from the context. Keep names and numbers exact. Use natural, concise wording that reads well as a subtitle. Output only the translation, with no notes or quotation marks.';
+  var gl=(S.glossary||'').split('\n').map(function(x){return x.trim()}).filter(Boolean).join('\n');
+  if(gl)sys+='\n\nGlossary. A line with only a term means keep it unchanged. A line like a = b means translate a as b.\n'+gl;
+  var user=(ctx&&ctx.length?'<context>\n'+ctx.join('\n')+'\n</context>\n':'')+'<text>\n'+text+'\n</text>';
+  var r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.cKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:500,system:sys,messages:[{role:'user',content:user}]})});
+  if(!r.ok)throw new Error('Claude API returned '+r.status+'. Check the key and your credit balance.');
+  var j=await r.json();
+  var out=(j.content&&j.content[0]&&j.content[0].text||'').trim();
+  if(!out)throw new Error('Claude returned no translation.');
+  return out;
+}
+async function translateOne(seg,src,tgt,ctx){
+  var t0=performance.now(),out;
+  for(var a=0;a<2;a++){
+    try{
+      if(S.engine==='google')out=await googleTr(seg,src,tgt);
+      else if(S.engine==='claude')out=await claudeTr(seg,src,tgt,ctx);
+      else{var ct=await getChrome(src,tgt);out=await ct.translate(seg)}
+      trNote('Translating '+tName(src)+' to '+tName(tgt)+' in '+Math.round(performance.now()-t0)+' ms');
+      return out;
+    }catch(e){if(a===1)throw e;await new Promise(function(r){setTimeout(r,500)})}
+  }
+}
+function appendTr(c,out,g){
+  if(g!==gen)return;
+  if(!trs[c])trs[c]={text:''};
+  var t=(trs[c].text+' '+out).replace(/\s+/g,' ').trim();
+  if(t.length>CAP)t=t.slice(-CAP).replace(/^\S*\s/,'');
+  trs[c].text=t;
+  renderAll();
+}
+function queueTranslate(seg){
+  if(!S.trOn||!S.targets.length||!seg)return;
+  var src=srcBase(S.lang),ctx=ctxPrev.slice(-2),g=gen;
+  ctxPrev.push(seg);if(ctxPrev.length>6)ctxPrev.shift();
+  S.targets.forEach(function(c){
+    if(!trs[c])trs[c]={text:''};
+    if(c===src){appendTr(c,seg,g);return}
+    var prevP=chain[c]||Promise.resolve();
+    chain[c]=prevP.then(function(){return g===gen?translateOne(seg,src,c,ctx):null}).then(function(out){if(out)appendTr(c,out,g)}).catch(function(e){trNote(e.message,true)});
+  });
+}
+function updateTrUI(){
+  S.targets=(S.targets||[]).slice(0,MAX_T);
+  if(S.view&&S.targets.indexOf(S.view)<0)S.view='';
+  var on=!!S.trOn,has=on&&S.targets.length>0,src=srcBase(S.lang);
+  $('trOpts').hidden=!on;
+  $('gRow').hidden=S.engine!=='google';
+  $('cRow').hidden=S.engine!=='claude';
+  $('glRow').hidden=S.engine!=='claude';
+  var chips=$('trChips');chips.textContent='';
+  S.targets.forEach(function(c){
+    var b=document.createElement('button');b.type='button';b.className='chip';b.textContent=tName(c)+'  ×';b.setAttribute('aria-label','Remove '+tName(c));
+    b.onclick=function(){S.targets=S.targets.filter(function(x){return x!==c});save();updateTrUI();renderAll(true);send({type:'style',s:pubStyle()})};
+    chips.appendChild(b);
+  });
+  var add=$('trAdd');add.textContent='';
+  var o0=document.createElement('option');o0.value='';o0.textContent=S.targets.length>=MAX_T?'Maximum of 3 languages':'Add a language';add.appendChild(o0);
+  TLANGS.forEach(function(l){
+    if(S.targets.indexOf(l[0])>=0||l[0]===src)return;
+    var o=document.createElement('option');o.value=l[0];o.textContent=l[1];add.appendChild(o);
+  });
+  add.disabled=S.targets.length>=MAX_T;
+  var tabs=$('viewTabs');tabs.textContent='';tabs.hidden=!has;
+  [['','Original']].concat(S.targets.map(function(c){return [c,tName(c)]})).forEach(function(p){
+    var b=document.createElement('button');b.type='button';b.className='tab';b.textContent=p[1];b.setAttribute('aria-pressed',String((S.view||'')===p[0]));
+    b.onclick=function(){S.view=p[0];save();updateTrUI();renderAll(true)};
+    tabs.appendChild(b);
+  });
+  var fl=$('feedLang'),cur=fl.value;fl.textContent='';
+  [['','Original']].concat(S.targets.map(function(c){return [c,tName(c)]})).forEach(function(p){
+    var o=document.createElement('option');o.value=p[0];o.textContent=p[1];fl.appendChild(o);
+  });
+  fl.value=Array.prototype.some.call(fl.options,function(o){return o.value===cur})?cur:'';
+  $('feedLangRow').hidden=!has;
+  if(on&&S.engine==='chrome'&&!('Translator' in self))trNote('This browser has no built-in translator. Use Chrome on desktop, or pick Google or Claude as the engine.',true);
+  else if(!on||S.engine!=='chrome')trNote('');
+}
+function initTr(){
+  $('trAdd').addEventListener('change',function(){
+    var v=$('trAdd').value;if(!v||S.targets.length>=MAX_T)return;
+    S.targets.push(v);save();updateTrUI();prepareTranslators();send({type:'style',s:pubStyle()});renderAll(true);
+  });
+  updateTrUI();
+}
+
+/* status + notices */
+function setStatus(kind,text){
+  var p=$('status');p.className='pill'+(kind?' '+kind:'');$('statusTx').textContent=text;
+  var b=$('btnStart');
+  if(wanting){b.textContent='Stop captions';b.classList.add('stop');b.classList.remove('primary')}
+  else{b.textContent='Start captions';b.classList.remove('stop');b.classList.add('primary')}
+}
+function notice(msg){var n=$('notice');if(!msg){n.hidden=true;return}n.textContent=msg;n.hidden=false}
+var toastT=0;
+function toast(msg,actionLabel,action){
+  var t=$('toast');t.textContent='';
+  var s=document.createElement('span');s.textContent=msg;t.appendChild(s);
+  if(actionLabel){var b=document.createElement('button');b.textContent=actionLabel;b.onclick=function(){t.hidden=true;action()};t.appendChild(b)}
+  t.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){t.hidden=true},actionLabel?9000:4500);
+}
+
+/* ---------- Microphone: stream, meter, device list ---------- */
+function micError(e){
+  if(e&&e.name==='NotAllowedError')return 'Microphone access is blocked. On Windows click the lock icon in the address bar and allow the microphone. On iPhone open Settings, Safari, Microphone and allow this site. Then try again.';
+  if(e&&e.name==='NotFoundError')return 'No microphone found. Plug one in and try again.';
+  if(e&&e.name==='NotReadableError')return 'The microphone is in use by another app. Close it and try again.';
+  return 'Could not open the microphone ('+(e&&e.name||'error')+').';
+}
+function closeStream(){
+  cancelAnimationFrame(meterRaf);
+  if(stream){stream.getTracks().forEach(function(t){t.onended=null;t.stop()});stream=null}
+  if(actx){try{actx.close()}catch(e){}actx=null}
+  document.querySelectorAll('.meter').forEach(function(m){m.style.setProperty('--p','0%');m.style.setProperty('--pk','0%')});
+}
+async function openStream(id){
+  closeStream();
+  var st;
+  try{st=await navigator.mediaDevices.getUserMedia({audio:id?{deviceId:{exact:id}}:true})}
+  catch(e){
+    if(id&&(e.name==='OverconstrainedError'||e.name==='NotFoundError')){S.deviceId='';save();st=await navigator.mediaDevices.getUserMedia({audio:true})}
+    else throw e;
+  }
+  stream=st;
+  var tr=st.getAudioTracks()[0];
+  var label=tr?tr.label:'';
+  $('devNow').textContent=label?'Hearing: '+label:'';
+  $('devNow2').textContent=label?'Hearing: '+label:'';
+  if(tr)tr.onended=function(){
+    if(stream===st){toast('Input disconnected. Switching to the default.');switchDevice('')}
+  };
+  startMeter(st);
+}
+function startMeter(st){
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  actx=new AC();
+  var src=actx.createMediaStreamSource(st);
+  analyser=actx.createAnalyser();analyser.fftSize=1024;src.connect(analyser);
+  var buf=new Float32Array(analyser.fftSize);
+  peak=0;
+  var meters=document.querySelectorAll('.meter');
+  function tick(){
+    analyser.getFloatTimeDomainData(buf);
+    var sum=0;for(var i=0;i<buf.length;i++)sum+=buf[i]*buf[i];
+    var rms=Math.sqrt(sum/buf.length);
+    var db=20*Math.log10(rms||1e-6);
+    var p=Math.max(0,Math.min(1,(db+60)/60));
+    peak=Math.max(p,peak-0.008);
+    meters.forEach(function(m){m.style.setProperty('--p',(p*100).toFixed(1)+'%');m.style.setProperty('--pk',Math.min(99,peak*100).toFixed(1)+'%')});
+    meterRaf=requestAnimationFrame(tick);
+  }
+  if(actx.state==='suspended')actx.resume();
+  tick();
+}
+var EXT_RE=/usb|interface|scarlett|focusrite|behringer|yamaha|rode|presonus|motu|zoom|audient|steinberg|external|line in|xlr|mixer|babyface|apollo|universal audio|tascam|shure|blue|audio-technica|ssl|arturia|native instruments|m-audio|roland|tonor|fifine|samson/i;
+function looksExternal(d){return EXT_RE.test(d.label||'')}
+async function refreshDevices(){
+  var all=await navigator.mediaDevices.enumerateDevices();
+  devices=all.filter(function(d){return d.kind==='audioinput'&&d.deviceId!=='communications'});
+  document.querySelectorAll('.devsel').forEach(function(sel){
+    sel.textContent='';
+    if(!devices.length){var o=document.createElement('option');o.textContent='No inputs found';o.value='';sel.appendChild(o);return}
+    devices.forEach(function(d,i){
+      var o=document.createElement('option');o.value=d.deviceId;
+      o.textContent=(d.label||('Microphone '+(i+1)))+(looksExternal(d)?'  (external)':'');
+      sel.appendChild(o);
+    });
+    var has=devices.some(function(d){return d.deviceId===S.deviceId});
+    sel.value=has?S.deviceId:(devices.some(function(d){return d.deviceId==='default'})?'default':devices[0].deviceId);
+  });
+}
+async function switchDevice(id){
+  S.deviceId=id;save();
+  try{await openStream(id);await refreshDevices();if(wanting)launch()}
+  catch(e){notice(micError(e))}
+}
+document.querySelectorAll('.devsel').forEach(function(sel){
+  sel.addEventListener('change',function(){switchDevice(sel.value==='default'?'':sel.value)});
+});
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener){
+  navigator.mediaDevices.addEventListener('devicechange',async function(){
+    if(!stream)return;
+    var before=knownIds||new Set();
+    await refreshDevices();
+    var added=devices.filter(function(d){return!before.has(d.deviceId)&&d.deviceId!=='default'});
+    knownIds=new Set(devices.map(function(d){return d.deviceId}));
+    if(added.length){
+      var d=added[0],name=d.label||'New microphone';
+      if(S.autoSwitch&&looksExternal(d)){toast('Using new input: '+name);switchDevice(d.deviceId)}
+      else toast('New input detected: '+name,'Use it',function(){switchDevice(d.deviceId)});
+    }
+  });
+}
+
+/* ---------- Speech recognition ---------- */
+function launch(){
+  if(!SR)return;
+  try{if(rec){var old=rec;rec=null;old.onend=null;old.abort()}}catch(e){}
+  var r=new SR();rec=r;
+  r.continuous=true;r.interimResults=true;r.lang=S.lang;r.maxAlternatives=1;
+  r.onresult=function(e){
+    gotResult=true;retryMs=300;
+    var it='';
+    for(var i=e.resultIndex;i<e.results.length;i++){
+      var res=e.results[i],t=res[0].transcript;
+      if(res.isFinal){finalText=(finalText+' '+t).replace(/\s+/g,' ').trim();queueTranslate(t.replace(/\s+/g,' ').trim())}
+      else it+=t;
+    }
+    interim=it.trim();
+    renderAll();
+  };
+  r.onerror=function(e){
+    if(rec!==r)return;
+    var er=e.error;
+    if(er==='no-speech'||er==='aborted')return;
+    if(er==='audio-capture'&&useTrack&&!gotResult){useTrack=false;return}
+    if(er==='not-allowed'||er==='service-not-allowed'){
+      wanting=false;releaseWake();setStatus('bad','Blocked');
+      notice('Speech recognition is blocked. Allow the microphone for this site. On iPhone and iPad also turn on Dictation in Settings, General, Keyboard.');
+      return;
+    }
+    if(er==='language-not-supported'){wanting=false;setStatus('bad','Language not supported');notice('This browser cannot recognise '+S.lang+'. Pick another language.');return}
+    if(er==='network'){notice('Cannot reach the speech service. Check your internet connection. Retrying.');retryMs=Math.min(retryMs*2,5000);return}
+    notice('Speech recognition problem: '+er);
+  };
+  r.onend=function(){
+    if(rec!==r||!wanting)return;
+    setTimeout(function(){if(wanting&&rec===r)launch()},retryMs);
+  };
+  try{
+    var track=stream&&stream.getAudioTracks()[0];
+    if(useTrack&&track){try{r.start(track)}catch(e){useTrack=false;r.start()}}
+    else r.start();
+  }catch(e){}
+}
+async function acquireWake(){
+  try{if(navigator.wakeLock&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',function(){wake=null})}}catch(e){}
+}
+function releaseWake(){try{if(wake)wake.release()}catch(e){}wake=null}
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&wanting){acquireWake();if(!rec)launch()}});
+
+async function start(){
+  notice('');
+  prepareTranslators();
+  if(!SR){notice('This browser cannot do speech recognition. Use Safari on iPhone or iPad, or Chrome or Edge on Windows.');return}
+  if(!navigator.mediaDevices||!window.isSecureContext){notice('Microphones only work on secure pages. Open this app from an https:// address.');return}
+  try{
+    if(!stream){await openStream(S.deviceId);await refreshDevices();knownIds=new Set(devices.map(function(d){return d.deviceId}))}
+  }catch(e){notice(micError(e));return}
+  wanting=true;gotResult=false;retryMs=300;
+  setStatus('live','Listening');
+  renderAll();
+  acquireWake();
+  launch();
+}
+function stop(){
+  wanting=false;
+  try{if(rec){var r=rec;rec=null;r.onend=null;r.abort()}}catch(e){}
+  releaseWake();
+  interim='';
+  setStatus('','Stopped');
+  renderAll();
+}
+$('btnStart').onclick=function(){wanting?stop():start()};
+$('btnClear').onclick=clearAll;
+
+/* ---------- Phone sharing: QR code and live relay to viewers ---------- */
+var peer=null,roomId='';
+var ROOM_CH='abcdefghjkmnpqrstuvwxyz23456789';
+function newRoomId(){
+  var a=new Uint8Array(10),s='';
+  try{crypto.getRandomValues(a)}catch(e){for(var i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256)}
+  for(var j=0;j<a.length;j++)s+=ROOM_CH[a[j]%ROOM_CH.length];
+  return 'cd-'+s;
+}
+function cleanBase(s){
+  s=(s||'').trim();if(!s)return '';
+  if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(s))s='https://'+s;
+  var u;try{u=new URL(s)}catch(e){return ''}
+  if(u.protocol!=='http:'&&u.protocol!=='https:')return '';
+  var hn=u.hostname;
+  if(!hn||hn==='localhost'||hn==='0.0.0.0'||hn==='[::1]'||/^127\./.test(hn)||/\.localhost$/.test(hn))return '';
+  if(hn.indexOf('.')<0&&hn.indexOf(':')<0)return '';
+  return u.origin+u.pathname;
+}
+function shareBaseUrl(){return cleanBase(S.shareBase)||cleanBase(location.href)}
+function baseUsable(b){return !!b}
+function shareUrl(){return shareBaseUrl()+'?watch='+encodeURIComponent(roomId)}
+function qrSvg(url){
+  try{
+    if(typeof qrcode==='undefined')return '';
+    if(qrcode.stringToBytesFuncs&&qrcode.stringToBytesFuncs['UTF-8'])qrcode.stringToBytes=qrcode.stringToBytesFuncs['UTF-8'];
+    var q=qrcode(0,'M');q.addData(url);q.make();
+    var n=q.getModuleCount(),d='';
+    for(var r=0;r<n;r++)for(var c=0;c<n;c++)if(q.isDark(r,c))d+='M'+c+' '+r+'h1v1h-1z';
+    var m=4,w=n+m*2;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+(-m)+' '+(-m)+' '+w+' '+w+'" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect x="'+(-m)+'" y="'+(-m)+'" width="'+w+'" height="'+w+'" fill="#fff"/><path d="'+d+'" fill="#000"/></svg>';
+  }catch(e){return ''}
+}
+function shareMsg(t){$('shareMsg').textContent=t||''}
+function renderShare(){
+  var ok=baseUsable(shareBaseUrl());
+  $('shareWarn').hidden=ok;
+  var typed=(S.shareBase||'').trim();
+  $('shareBaseRow').hidden=ok&&!typed;
+  $('shareBaseErr').hidden=!typed||!!cleanBase(typed);
+  var box=$('qrBox'),big=$('qrBigBox');box.textContent='';big.textContent='';
+  if(!roomId||!ok){$('shareUrl').value='';box.textContent='QR code appears once the address is set';return}
+  var url=shareUrl();$('shareUrl').value=url;$('qrBigUrl').textContent=url;
+  var svg=qrSvg(url);
+  if(!svg){box.textContent='Could not draw the QR code. Copy the link instead.';return}
+  box.innerHTML=svg;big.innerHTML=svg;
+}
+function shareState(kind,text){var p=$('shareState');p.className='pill'+(kind?' '+kind:'');$('shareCount').textContent=text}
+function updateCount(){
+  if(!peer||!peer.open)return;
+  var n=conns.length;shareState('live',n===1?'1 watching':n+' watching');
+}
+function openRoom(id){
+  var p=new Peer(id,{debug:0});peer=p;
+  shareState('bad','Starting');
+  p.on('open',function(){try{localStorage.setItem('cd-room',id)}catch(e){}shareMsg('');updateCount()});
+  p.on('connection',function(c){
+    c.on('open',function(){
+      if(conns.length>=200){try{c.close()}catch(e){}return}
+      conns.push(c);updateCount();
+      try{c.send({cd:1,type:'style',s:pubStyle()});if(lastTextMsg)c.send(lastTextMsg)}catch(e){}
+    });
+    var drop=function(){conns=conns.filter(function(x){return x!==c});updateCount()};
+    c.on('close',drop);c.on('error',drop);
+  });
+  p.on('disconnected',function(){
+    if(peer!==p||p.destroyed)return;
+    shareState('bad','Reconnecting');
+    setTimeout(function(){if(peer===p&&!p.destroyed){try{p.reconnect()}catch(e){}}},2000);
+  });
+  p.on('error',function(e){
+    if(peer!==p)return;
+    if(e.type==='unavailable-id'){try{p.destroy()}catch(x){}roomId=newRoomId();renderShare();openRoom(roomId);return}
+    if(e.type==='peer-unavailable')return;
+    shareState('bad','Offline');
+    shareMsg('Cannot reach the sharing service. Check the internet connection. Trying again.');
+  });
+}
+function endRoom(){
+  var p=peer;if(!p)return;
+  send({type:'end'});
+  peer=null;var old=conns;conns=[];
+  setTimeout(function(){old.forEach(function(c){try{c.close()}catch(e){}});try{p.destroy()}catch(e){}},400);
+}
+function startShare(){
+  $('share').hidden=false;
+  if(peer&&!peer.destroyed){renderShare();updateCount();return}
+  if(typeof Peer==='undefined'){renderShare();shareState('bad','Unavailable');shareMsg('Sharing needs an internet connection to load. Reload this page and try again.');return}
+  if(!roomId){try{roomId=localStorage.getItem('cd-room')||''}catch(e){}}
+  if(!/^cd-[a-z0-9]{6,}$/.test(roomId))roomId=newRoomId();
+  renderShare();shareMsg('');openRoom(roomId);
+}
+$('btnShare').onclick=startShare;
+$('shStop').onclick=function(){endRoom();$('share').hidden=true};
+$('shNew').onclick=function(){
+  endRoom();roomId=newRoomId();try{localStorage.setItem('cd-room',roomId)}catch(e){}
+  setTimeout(function(){renderShare();openRoom(roomId)},500);
+  renderShare();
+};
+$('shareBase').value=S.shareBase||'';
+$('shareBase').addEventListener('input',function(){S.shareBase=$('shareBase').value.trim();save();renderShare()});
+$('shCopy').onclick=function(){
+  var u=$('shareUrl');u.select();
+  var done=function(){toast('Link copied')};
+  try{navigator.clipboard.writeText(u.value).then(done,function(){document.execCommand('copy');done()})}catch(e){try{document.execCommand('copy');done()}catch(x){}}
+};
+function openBig(){if(!$('shareUrl').value)return;$('qrBig').hidden=false}
+$('shTest').onclick=function(){var u=$('shareUrl').value;if(u)window.open(u,'_blank','noopener')};
+$('shBig').onclick=openBig;$('qrBox').onclick=openBig;
+$('qrBig').onclick=function(){$('qrBig').hidden=true};
+document.addEventListener('keydown',function(e){if(e.key==='Escape')$('qrBig').hidden=true});
+
+/* ---------- Outputs ---------- */
+$('btnFeed').onclick=function(){
+  var fl=$('feedLang').value;
+  var url=location.href.split('#')[0].split('?')[0]+'?feed=1'+(fl?'&lang='+encodeURIComponent(fl):'');
+  feedWin=window.open(url,'caption-feed-'+(fl||'orig'),'popup,width=1280,height=360');
+  if(!feedWin)toast('The browser blocked the pop-up. Allow pop-ups for this page and try again.');
+  startShare();
+};
+var fsEl=$('fs'),fsHideT=0,fsUsedNative=false;
+function showFsExit(){var b=$('fsExit');b.classList.remove('fade');clearTimeout(fsHideT);fsHideT=setTimeout(function(){b.classList.add('fade')},2500)}
+function closeFs(){fsEl.hidden=true;if(document.fullscreenElement){try{document.exitFullscreen()}catch(e){}}fsUsedNative=false}
+$('btnFull').onclick=function(){
+  fsEl.hidden=false;styleStage(fsStage);renderAll();showFsExit();
+  if(fsEl.requestFullscreen){fsEl.requestFullscreen().then(function(){fsUsedNative=true}).catch(function(){})}
+};
+$('fsExit').onclick=closeFs;
+fsEl.addEventListener('click',function(e){if(e.target!==$('fsExit'))showFsExit()});
+document.addEventListener('fullscreenchange',function(){if(!document.fullscreenElement&&fsUsedNative&&!fsEl.hidden)closeFs()});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!fsEl.hidden)closeFs()});
+window.addEventListener('message',function(e){
+  var m=e.data;if(!m||m.cd!==1||m.type!=='hello')return;
+  send({type:'style',s:pubStyle()});renderAll(true);
+});
+if(chan)chan.onmessage=function(e){var m=e.data;if(m&&m.cd===1&&m.type==='hello'){send({type:'style',s:pubStyle()});renderAll(true)}};
+
+/* ---------- Settings binding ---------- */
+var LANG_SELS=[$('k-lang'),$('wizLang')];
+LANG_SELS.forEach(function(sel){LANGS.forEach(function(l){var o=document.createElement('option');o.value=l[0];o.textContent=l[1];sel.appendChild(o)})});
+function readouts(){
+  document.querySelectorAll('output[data-for]').forEach(function(o){
+    var k=o.dataset.for,v=S[k];
+    o.textContent=k==='idle'?(v?v+' s':'Off'):k==='size'?String(v):v+'%';
+  });
+}
+document.querySelectorAll('[data-k]').forEach(function(el){
+  var k=el.dataset.k;
+  function sync(){if(el.type==='checkbox')el.checked=!!S[k];else el.value=S[k]}
+  sync();
+  el.addEventListener('input',function(){
+    S[k]=el.type==='checkbox'?el.checked:(el.type==='range'||el.dataset.num?Number(el.value):el.value);
+    save();readouts();
+    if(k==='lang'){$('wizLang').value=S.lang;if(wanting)launch();updateTrUI();prepareTranslators()}
+    if(k==='trOn'||k==='engine'){updateTrUI();prepareTranslators()}
+    if(k==='bg')document.body.dataset.bg=S.bg;
+    styleAll();send({type:'style',s:pubStyle()});
+  });
+});
+function setBg(c){S.bg=c;save();$('k-bg').value=c;styleAll();send({type:'style',s:pubStyle()})}
+document.querySelectorAll('[data-bg]').forEach(function(b){b.addEventListener('click',function(){setBg(b.dataset.bg)})});
+$('wizLang').addEventListener('change',function(){S.lang=$('wizLang').value;$('k-lang').value=S.lang;save();if(wanting)launch()});
+
+/* ---------- Setup wizard ---------- */
+var wiz=$('wiz');
+function showStep(n){
+  wiz.querySelectorAll('[data-step]').forEach(function(s){s.hidden=Number(s.dataset.step)!==n});
+  wiz.querySelectorAll('.steps span').forEach(function(d,i){d.classList.toggle('on',i<n)});
+}
+function openWiz(){
+  var w=[];
+  if(!SR)w.push('This browser cannot do speech recognition. Use Safari on iPhone or iPad, or Chrome or Edge on Windows.');
+  if(!window.isSecureContext||!navigator.mediaDevices)w.push('Microphones only work on secure pages. Open this app from an https:// address.');
+  var ww=$('wizWarn');ww.hidden=!w.length;ww.textContent=w.join(' ');
+  $('wizErr1').hidden=true;
+  showStep(stream?2:1);wiz.hidden=false;
+}
+function closeWiz(){wiz.hidden=true;try{localStorage.setItem('cd-setup-done','1')}catch(e){}}
+$('btnSetup').onclick=openWiz;
+wiz.querySelectorAll('[data-skip]').forEach(function(b){b.onclick=closeWiz});
+wiz.querySelectorAll('[data-go]').forEach(function(b){b.onclick=function(){showStep(Number(b.dataset.go))}});
+$('wizAllow').onclick=async function(){
+  var er=$('wizErr1');er.hidden=true;
+  if(!navigator.mediaDevices){er.textContent='Microphones only work on secure pages. Open this app from an https:// address.';er.hidden=false;return}
+  try{await openStream(S.deviceId);await refreshDevices();knownIds=new Set(devices.map(function(d){return d.deviceId}));showStep(2)}
+  catch(e){er.textContent=micError(e);er.hidden=false}
+};
+$('wizDone').onclick=closeWiz;
+
+/* ---------- Boot ---------- */
+document.body.dataset.bg=S.bg;
+readouts();initTr();styleAll();
+if(!SR){$('btnStart').disabled=true;setStatus('bad','Not supported');notice('This browser cannot do speech recognition. Use Safari on iPhone or iPad, or Chrome or Edge on Windows.')}
+var done='';try{done=localStorage.getItem('cd-setup-done')}catch(e){}
+if(!done)openWiz();
+})();
+</script>
+</body>
+</html>
